@@ -1,0 +1,4 @@
+interface:
+  display_name: "bri-content-tag"
+  short_description: "根据视频或文字稿推荐四类话题标签，给出搜索匹配分和可复制的标签行"
+  default_prompt: "使用 $bri-content-tag 根据这条视频或原稿推荐发布话题，按领域、人群、需求、具体对象各选最多两个，给出搜索匹配分、简短依据和一行可复制的标签。"

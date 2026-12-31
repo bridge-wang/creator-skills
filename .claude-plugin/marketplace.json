@@ -5,7 +5,7 @@
   },
   "metadata": {
     "description": "Bridge 的创作者工具箱 — 自媒体创作流程中沉淀下来的 Skills，持续增加中",
-    "version": "2.6.0"
+    "version": "2.7.0"
   },
   "plugins": [
     {
@@ -62,6 +62,23 @@
       ],
       "skills": [
         "./skills/bri-video-srt"
+      ]
+    },
+    {
+      "name": "bri-content-tag",
+      "description": "从原稿、字幕或视频中筛选发布话题，按领域、人群、需求和具体对象各推荐最多两个标签。逐个标注搜索匹配分，附每类依据和一行可复制标签。",
+      "source": "./",
+      "strict": false,
+      "version": "1.0.0",
+      "category": "writing",
+      "keywords": [
+        "video",
+        "hashtag",
+        "search-intent",
+        "chinese"
+      ],
+      "skills": [
+        "./skills/bri-content-tag"
       ]
     }
   ]

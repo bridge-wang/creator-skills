@@ -2,25 +2,27 @@
 
 简体中文
 
-> 面向自媒体创作者的中文 AI Skills 工具箱。按「文字 → 封面 → 视频」组织创作流程，把文稿、封面素材和音视频交给 Agent，完成中文排版、多比例封面、视频粗剪与字幕校准。
+> 面向自媒体创作者的中文 AI Skills 工具箱。按「文字 → 封面 → 视频 → 话题」组织创作流程，把文稿、封面素材和音视频交给 Agent，完成中文排版、多比例封面、视频粗剪、字幕校准与话题推荐。
 
-[![Version](https://img.shields.io/badge/version-2.6.0-2563EB.svg?style=flat-square)](VERSION)
+[![Version](https://img.shields.io/badge/version-2.7.0-2563EB.svg?style=flat-square)](VERSION)
 [![skills.sh](https://skills.sh/b/bridge-wang/creator-skills)](https://skills.sh/bridge-wang/creator-skills)
 [![License](https://img.shields.io/badge/license-MIT-16A34A.svg?style=flat-square)](LICENSE)
 
 **支持：Claude Code、Codex，以及其他支持 Skills 的 Agent。**
 
-creator-tools 由 [Bridge](https://github.com/bridge-wang) 创建，将自己学习 AI 和制作内容时反复使用的流程，整理成 3 个可直接调用的 Skills。每个 Skill 独立可用，覆盖文字排版、封面制作、视频粗剪与字幕校准。
+creator-tools 由 [Bridge](https://github.com/bridge-wang) 创建，将自己学习 AI 和制作内容时反复使用的流程，整理成 4 个可直接调用的 Skills。每个 Skill 独立可用，覆盖文字排版、封面制作、视频粗剪、字幕校准与话题推荐。
 
-**v2.6.0 更新**　封面可选观点输出型和实操型。知识类口播可先比较三张撕纸版候选，操作演示可把屏幕和真人放在同一张图里。字幕校准新增引述问题的引号检查，改进语义断句和中英文术语纠错。
+**v2.7.0 更新**　新增 [bri-content-tag](skills/bri-content-tag/SKILL.md)。给出视频、原稿或字幕，就能按领域、人群、需求和具体对象筛选发布话题。每个标签附搜索匹配分，表格下方可复制整行标签。
 
 [快速开始](#快速开始) · [安装](#安装) · [能力一览](#能力一览) · [公开工作流示例](#公开工作流示例) · [完整使用手册](docs/新手入门.md) · [更新记录](https://github.com/bridge-wang/creator-skills/commits/main)
 
-![creator-tools 创作流程总览](docs/creator-workflow-12a8343555a2.svg)
+| 文字排版 | 封面制作 | 视频与字幕 | 发布话题 |
+| --- | --- | --- | --- |
+| [bri-chinese-typeset](skills/bri-chinese-typeset/SKILL.md) | [bri-cover-generate](skills/bri-cover-generate/SKILL.md) | [bri-video-srt](skills/bri-video-srt/SKILL.md) | [bri-content-tag](skills/bri-content-tag/SKILL.md) |
 
 ## creator-tools 解决什么问题
 
-把当前的素材和想要的结果一起发给 Agent，就能从对应环节开始。文字排版直接返回整理后的全文；封面按视频内容选择模板；原片先做粗剪，人工精剪完成后再生成最终字幕。
+把当前的素材和想要的结果一起发给 Agent，就能从对应环节开始。文字排版直接返回整理后的全文。封面按视频内容选择模板。原片先做粗剪，人工精剪完成后再生成最终字幕。发布前可直接用成片或文字稿选话题。
 
 | 真实处境 | 你会得到 |
 | --- | --- |
@@ -29,6 +31,7 @@ creator-tools 由 [Bridge](https://github.com/bridge-wang) 创建，将自己学
 | 口播录完了，气口和重说很多，又担心删掉必要的屏幕操作 | 粗剪视频、同步审核字幕和剪辑记录 |
 | 已经在剪辑软件里精剪完成，需要与当前画面对齐的字幕 | 校准、重锚定和排版后的独立 SRT |
 | 手里已有 SRT，但专名、错字和断句需要整理 | 校准后的 SRT；有同时间轴音频时可进一步核对时间 |
+| 视频准备发布，想知道哪些话题值得带 | 四类标签、逐词搜索匹配分、每类依据和一行可复制的标签 |
 
 ## 快速开始
 
@@ -51,6 +54,7 @@ Agent 会保留原文措辞，统一中英文间距、组合加号和范围符�
 /bri-video-srt 长视频模式粗剪：/path/to/课程.mp4
 /bri-video-srt 视频已经精剪并锁定时间轴，请生成最终字幕：/path/to/成片.mp4
 /bri-video-srt 校准这份字幕的专名和断句：/path/to/字幕.srt
+/bri-content-tag 根据成片字幕推荐发布话题：/path/to/成片.srt
 ```
 
 短视频模式的普通气口目标约为 0.308 秒，长视频与课程模式为 0.7 秒；仅压缩超过目标的气口，较短气口不补长，两种模式默认不额外加长强调停顿。具体数值与执行规则见 [节奏配置](skills/bri-video-srt/references/pacing-profiles.json) 和 [节奏说明](skills/bri-video-srt/references/pacing.md)。
@@ -64,8 +68,9 @@ Agent 会保留原文措辞，统一中英文间距、组合加号和范围符�
 | 粗剪原始口播，检查气口、重说与必要操作画面 | `/bri-video-srt` | 粗剪视频、审核 SRT、剪辑时间记录 |
 | 为精剪且时间轴锁定的音视频生成字幕 | `/bri-video-srt` | 校准并对齐的最终 SRT |
 | 整理已有字幕的专名、文字与断句 | `/bri-video-srt` | 校准后的 SRT |
+| 发布前根据文字稿、字幕或视频选择话题 | `/bri-content-tag` | 每类最多两个匹配分达到 8/10 的标签，依据不足时说明缺口 |
 
-完整的 3 个 Skill、所需素材、运行依赖和使用边界，见 [新手入门与 Skill 全目录](docs/新手入门.md#skill-全目录)。
+完整的 4 个 Skill、所需素材、运行依赖和使用边界，见 [新手入门与 Skill 全目录](docs/新手入门.md#skill-全目录)。
 
 ## 安装
 
@@ -88,9 +93,10 @@ claude plugin marketplace add bridge-wang/creator-skills
 claude plugin install bri-chinese-typeset@creator-tools
 claude plugin install bri-cover-generate@creator-tools
 claude plugin install bri-video-srt@creator-tools
+claude plugin install bri-content-tag@creator-tools
 ```
 
-当前市场提供 3 个独立插件，按需选择对应的安装命令。使用插件方式安装后，可在 Claude Code 的命令列表中选择相应 Skill。
+当前市场提供 4 个独立插件，按需选择对应的安装命令。使用插件方式安装后，可在 Claude Code 的命令列表中选择相应 Skill。
 
 只想通过 skills CLI 安装一个能力时，可使用 `npx -y skills add bridge-wang/creator-skills -g --skill bri-chinese-typeset -y`，将 Skill 名换成所需能力即可。
 
@@ -120,10 +126,18 @@ Agent 匹配对应 Skill，确认素材所处阶段
    ↓
 检查排版，按需选择封面或审核粗剪
    ↓
-交付排版文字、封面、视频或字幕
+交付排版文字、封面、视频、字幕或话题标签
 ```
 
-三个 Skill 按「文字 → 封面 → 视频」排列，也可以分别使用。文稿排版保留内容和原有结构；观点输出型封面默认等你选定候选后再出四比例；粗剪结果需要人工精剪后才能进入最终字幕阶段。
+四个 Skill 按「文字 → 封面 → 视频 → 话题」排列，也可以分别使用。观点输出型封面默认等你选定候选后再出四比例。粗剪结果需要人工精剪后才能进入最终字幕阶段。话题推荐可直接从文稿开始。
+
+## 发布前选话题
+
+将原稿、字幕或视频交给 [bri-content-tag](skills/bri-content-tag/SKILL.md)。它会检查搜这个词的观众能从视频中得到什么，排除仅作举例的名词和无关的泛词。匹配分依据作品内容估计，不预测流量。给文字稿即可使用，无需安装视频处理工具。
+
+```text
+/bri-content-tag 给这篇口播推荐发布标签：/path/to/口播稿.txt
+```
 
 ## 规则资料与本地记录
 
