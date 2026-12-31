@@ -120,17 +120,17 @@ python3 scripts/roughcut_preflight.py validate-silence --media "$VIDEO_TMP/full-
 
 从**导出视频**重新抽轨并转写；运行 `validate-final` 和 `validate-silence` 再核对实际结果。失败先定位与报告，不用第二次整片编码掩盖预检缺陷。
 
-审核字幕执行 [校准规则](calibration.md)，但只修识别错误、明显边界和显示问题，不做文章式润色：
+审核字幕执行 [校准规则](calibration.md)，每行最多 11 个字，但只修识别错误、明显边界和显示问题，不做文章式润色：
 
 ```bash
 python3 scripts/srt_calibrate.py auto "$VIDEO_TMP/rendered.raw.srt" \
-  --output "$VIDEO_TMP/rendered.draft.srt" --no-preserve-timing --max-chars 19
-python3 scripts/srt_calibrate.py lint "$VIDEO_TMP/rendered.draft.srt" --max-chars 19
+  --output "$VIDEO_TMP/rendered.draft.srt" --no-preserve-timing
+python3 scripts/srt_calibrate.py lint "$VIDEO_TMP/rendered.draft.srt"
 python3 scripts/review_srt_pipeline.py "$VIDEO_OUTPUT" "$VIDEO_TMP/rendered.raw.srt" \
   "$VIDEO_REVIEW_SRT" --draft-srt "$VIDEO_TMP/rendered.draft.srt" --skip-auto
 ```
 
-先集中修完 draft，再重锚定。新错词写回词表；最终 lint 失败回到 draft 修正，不直接改最终 SRT 绕过验证。
+按校准规则逐组核对引用的问题，每个完整问法各用一对「」，跨条只开合一次。先集中修完 draft，再重锚定。新错词写回词表；最终 lint 失败回到 draft 修正，不直接改最终 SRT 绕过验证。
 
 ## 6. 验收与收口
 

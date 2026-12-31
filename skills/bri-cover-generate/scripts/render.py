@@ -63,16 +63,63 @@ def line_mask(text, face, style):
 
 
 def title_height_limit(lines, variant, style):
-    # A numeric task override also preserves the layout of older job snapshots.
+    # This is a composition preference; the independent UI safe box still applies.
     explicit = variant.get('max_title_height_ratio')
     if explicit is not None:
         return explicit
     return style['max_title_height_ratio_by_line_count'][str(len(lines))]
 
 
+def title_safe_box(variant):
+    """Integer bounds for actual title ink, including old job snapshots.
+
+    Missing safety data uses the installed defaults, never the full canvas.
+    The ratios are a local screenshot-derived policy, not an official UI spec.
+    """
+    ratios = variant.get('title_safe_box_ratio')
+    if ratios is None:
+        default = next((v for v in load_style()['variants']
+                        if v['ratio'] == variant['ratio']), None)
+        if default is None:
+            raise ValueError('Unknown ratio requires an explicit title safe box')
+        ratios = default['title_safe_box_ratio']
+    if (len(ratios) != 4 or any(not math.isfinite(v) or not 0 <= v <= 1 for v in ratios)
+            or ratios[0] >= ratios[2] or ratios[1] >= ratios[3]):
+        raise ValueError('Title safe box must be [left, top, right, bottom] ratios inside the canvas')
+    width, height = variant['size']
+    box = [math.ceil(width * ratios[0]), math.ceil(height * ratios[1]),
+           math.floor(width * ratios[2]), math.floor(height * ratios[3])]
+    if box[0] >= box[2] or box[1] >= box[3]:
+        raise ValueError('Title safe box is empty at this image size')
+    return box
+
+
+def check_title_boxes(boxes, variant):
+    safe = title_safe_box(variant)
+    if not boxes:
+        raise ValueError('Missing title ink boxes; regenerate before delivery')
+    for line in boxes:
+        box = line.get('ink_box', [])
+        if (len(box) != 4 or any(not math.isfinite(v) for v in box)
+                or not (safe[0] <= box[0] < box[2] <= safe[2]
+                        and safe[1] <= box[1] < box[3] <= safe[3])):
+            raise ValueError('Title ink enters the platform UI reserve; resize and regenerate')
+    return safe
+
+
 def fit_title(lines, variant, style):
     width, height = variant['size']
     height_limit = title_height_limit(lines, variant, style)
+    safe = title_safe_box(variant)
+    center = style['title_center']
+    if len(center) != 2 or any(not math.isfinite(v) for v in center):
+        raise ValueError('Title center must contain two finite ratios')
+    cx, cy = width * center[0], height * center[1]
+    if not (safe[0] < cx < safe[2] and safe[1] < cy < safe[3]):
+        raise ValueError('Title center must lie inside the platform UI safe box')
+    available_width = min(width * variant['max_title_width_ratio'],
+                          2 * min(cx - safe[0], safe[2] - cx))
+    available_height = min(height * height_limit, 2 * min(cy - safe[1], safe[3] - cy))
     best = None
     pinned = variant.get('font_size_px')
     # Keep legacy snapshots reproducible; new profiles allow short titles above 400 px.
@@ -81,10 +128,10 @@ def fit_title(lines, variant, style):
         masks = [line_mask(text, font(size), style) for text in lines]
         gap = round(max(m.height for m in masks) * style['ink_line_gap_ratio'])
         ink_height = sum(m.height for m in masks) + gap * (len(masks) - 1)
-        if (max(m.width for m in masks) > width * variant['max_title_width_ratio'] or
-                ink_height > height * height_limit):
+        if (max(m.width for m in masks) > available_width or
+                ink_height > available_height):
             if pinned:
-                raise ValueError('Pinned font size does not fit')
+                raise ValueError('Pinned font size does not fit the title constraints and UI safe box')
             break
         best = size, masks, gap, ink_height
     if best is None:
@@ -134,9 +181,13 @@ def render(frame, lines, style, variant, path):
         bounds = [x, y, x + mask.width, y + mask.height]
         if not (0 <= x < bounds[2] <= width and 0 <= y < bounds[3] <= height):
             raise ValueError('Clipped title')
+        check_title_boxes([{'ink_box': bounds}], variant)
         canvas.paste(style['text_color'], tuple(bounds), mask)
         boxes.append({'text': text, 'ink_box': bounds})
         y += mask.height + gap
+    safe = check_title_boxes(boxes, variant)
+    ink_box = [min(b['ink_box'][0] for b in boxes), boxes[0]['ink_box'][1],
+               max(b['ink_box'][2] for b in boxes), boxes[-1]['ink_box'][3]]
     canvas.save(path, icc_profile=(ASSETS / style['icc_file']).read_bytes())
     return {'ratio': variant['ratio'], 'size': [width, height], 'sha256': digest(path),
             'font_size_px': size, 'letter_spacing_px': size * style['letter_spacing_em'],
@@ -146,6 +197,12 @@ def render(frame, lines, style, variant, path):
             'title_max_width_px': max(m.width for m in masks),
             'max_title_width_ratio': variant['max_title_width_ratio'],
             'max_title_height_ratio': title_height_limit(lines, variant, style),
+            'title_safe_box_px': safe,
+            'title_ink_box_px': ink_box,
+            'title_top_margin_px': ink_box[1],
+            'title_bottom_margin_px': height - ink_box[3],
+            'title_top_margin_ratio': ink_box[1] / height,
+            'title_bottom_margin_ratio': (height - ink_box[3]) / height,
             'line_gap_px': gap, 'lines': boxes, 'background': mode,
             'background_crops': crops, 'black_overlay_opacity': style['black_overlay_opacity']}
 
@@ -163,4 +220,49 @@ def contact_sheet(items, path, columns=3, cell=(360, 480)):
             thumb = ImageOps.contain(source.convert('RGB'), cell, Image.Resampling.LANCZOS)
         sheet.paste(thumb, (x + (width - thumb.width) // 2, y + (height - thumb.height) // 2))
         draw.text((x, y + height + 10), label, font=font(22), fill='#252525')
+    sheet.save(path, quality=93, subsampling=0, icc_profile=(ASSETS / 'sRGB.icc').read_bytes())
+
+
+def platform_ui_preview(covers, path):
+    """Temporary visual review only; never paste these overlays into final covers.
+
+    covers maps ratio names to clean images. 9:16 is center-cropped to 3:4
+    before adding the same screenshot-derived overlays used on the 3:4 cover.
+    """
+    card_size = (360, 480)
+    sheet = Image.new('RGB', (792, 1162), '#efeeeb')
+    draw = ImageDraw.Draw(sheet)
+    draw.text((24, 14), '平台提示模拟 · 仅供验收，非平台截图', font=font(24), fill='#252525')
+    for row, ratio in enumerate(('3x4', '9x16')):
+        with Image.open(covers[ratio]) as source:
+            source = source.convert('RGB')
+            if ratio == '9x16':
+                crop_height = source.width * 4 / 3
+                top = (source.height - crop_height) / 2
+                source = source.crop((0, round(top), source.width, round(top + crop_height)))
+            card = source.resize(card_size, Image.Resampling.LANCZOS)
+        for col, mode in enumerate(('play', 'like')):
+            panel = card.convert('RGBA')
+            overlay = Image.new('RGBA', card_size)
+            ui = ImageDraw.Draw(overlay)
+            # Envelope follows the observed notification and count positions.
+            ui.rounded_rectangle((20, 16, 198, 67), radius=4, fill=(25, 25, 25, 190))
+            ui.text((28, 20), '26个新点赞', font=font(27), fill='white')
+            for y in range(408, 480):
+                alpha = round((y - 408) / 71 * 135)
+                ui.line((0, y, 359, y), fill=(0, 0, 0, alpha))
+            if mode == 'play':
+                ui.line([(25, 432), (25, 461), (48, 446), (25, 432)],
+                        fill='white', width=3, joint='curve')
+            else:
+                points = [(36, 461), (23, 449), (21, 442), (24, 436), (30, 435),
+                          (36, 441), (42, 435), (48, 436), (51, 442), (49, 449), (36, 461)]
+                ui.line(points, fill='white', width=3, joint='curve')
+            ui.text((68, 426), '2.7万', font=font(30), fill='white')
+            panel = Image.alpha_composite(panel, overlay).convert('RGB')
+            x, y = 24 + col * 384, 60 + row * 546
+            sheet.paste(panel, (x, y))
+            label = ('3:4 原图' if ratio == '3x4' else '9:16 中心裁为 3:4')
+            label += ' · ' + ('播放量' if mode == 'play' else '点赞量')
+            draw.text((x, y + 490), label, font=font(20), fill='#252525')
     sheet.save(path, quality=93, subsampling=0, icc_profile=(ASSETS / 'sRGB.icc').read_bytes())

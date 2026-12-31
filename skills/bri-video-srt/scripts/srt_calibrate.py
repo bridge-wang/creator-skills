@@ -19,9 +19,9 @@ TIME_RE = re.compile(
     r"(?P<start>\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(?P<end>\d{2}:\d{2}:\d{2},\d{3})"
 )
 SENTENCE_END = set("。！？?!；;…")
+QUESTION_MARKS = re.compile(r"[？?]+")
 SOFT_END = set("，,、：:")
-REFERENCE_SINGLE_LINE = "而物理AI，就是为了做这种现实任务而产生的"
-DEFAULT_MAX_DISPLAY_CHARS = len(REFERENCE_SINGLE_LINE) - 2
+DEFAULT_MAX_DISPLAY_CHARS = 11
 MIN_SPLIT_CHARS = 6
 
 
@@ -329,7 +329,11 @@ def clean_split_piece(text: str) -> str:
 def forbidden_split_indexes(text: str, phrases: Iterable[str] = ()) -> set[int]:
     normalized = normalize_text(text)
     normalized_lower = normalized.lower()
-    forbidden: set[int] = set()
+    # Opening and closing marks must travel with the quoted words.
+    forbidden = {
+        i for i in range(1, len(normalized))
+        if normalized[i - 1] == "「" or normalized[i] == "」"
+    }
     for phrase in phrases:
         phrase = normalize_text(str(phrase))
         if len(phrase) < 2:
@@ -511,30 +515,21 @@ def best_split_index(text: str, max_chars: int, phrases: Iterable[str] = ()) -> 
 
     normalized = normalize_text(text)
     forbidden = forbidden_split_indexes(normalized, phrases)
-    running = 0
-    for i, ch in enumerate(normalized):
-        if ch.isspace():
+    # When a protected term needs the space, allow a short prefix. Never
+    # extend the line past the limit to satisfy the preferred minimum.
+    total = display_length(normalized)
+    target = min(max_chars, (total + 1) // 2)
+    eligible = []
+    for index in range(1, len(normalized)):
+        length = display_length(normalized[:index])
+        if length > max_chars:
+            break
+        if index in forbidden or not clean_split_piece(normalized[:index]):
             continue
-        running += 1
-        if running >= max_chars:
-            proposed = i + 1
-            for index in range(proposed, 0, -1):
-                left = clean_split_piece(normalized[:index])
-                right = clean_split_piece(normalized[index:])
-                if (
-                    index not in forbidden
-                    and display_length(left) >= MIN_SPLIT_CHARS
-                    and display_length(left) <= max_chars
-                    and right
-                ):
-                    return index
-            for index in range(proposed + 1, len(normalized)):
-                left = clean_split_piece(normalized[:index])
-                right = clean_split_piece(normalized[index:])
-                if index not in forbidden and display_length(left) >= MIN_SPLIT_CHARS and right:
-                    return index
-            return i + 1
-    return len(normalized)
+        if clean_split_piece(normalized[index:]):
+            eligible.append((abs(length - target), index))
+    # An indivisible term longer than the limit must be flagged by lint.
+    return min(eligible)[1] if eligible else len(normalized)
 
 
 def split_text_to_display_limit(text: str, max_chars: int, phrases: Iterable[str] = ()) -> list[str]:
@@ -564,6 +559,19 @@ def split_long_cues(cues: list[Cue], max_chars: int, phrases: Iterable[str] = ()
         for index, part in enumerate(parts):
             result.append(Cue(cue.cue_id + index, starts[index], ends[index], part))
     return result, split_count
+
+
+def remove_question_marks(cues: list[Cue]) -> int:
+    """Strip question marks on output only. Raw input must stay visible to lint."""
+    changed = 0
+    for index, cue in enumerate(cues, 1):
+        text, count = QUESTION_MARKS.subn("", cue.text)
+        if count:
+            cue.text = normalize_text(text)
+            if not cue.text:
+                raise ValueError(f"cue {index}: 删除问号后字幕为空，请核对原音")
+            changed += 1
+    return changed
 
 
 def punctuate_parallel_terms(cues: list[Cue]) -> int:
@@ -690,13 +698,54 @@ def find_unresolved_aliases(cues: list[Cue], rules: Iterable[Rule]) -> list[tupl
     return hits
 
 
+# Match only explicit parallel question labels. Other rhetorical uses of
+# “还是” require reading the surrounding speech, not automatic punctuation.
+PARALLEL_QUESTIONS = re.compile(
+    r"(?:问(?:出)?的|提出的)是[，,：:]?"
+    r"(?P<first>[^。！？!?；;]{1,100}?)这种[一-鿿]{0,8}?问题[，,]?还是[，,：:]?"
+    r"(?P<second>[^。！？!?；;]{1,100}?)这种[一-鿿]{0,8}?问题"
+)
+
+
+def lint_corner_quotes(cues: list[Cue]) -> list[str]:
+    warnings = []
+    pieces = []
+    positions = []
+    opening = None
+    for index, cue in enumerate(cues, 1):
+        text = re.sub(r"\s+", "", cue.text)
+        pieces.append(text)
+        positions.extend([index] * len(text))
+        if text.endswith("「") or text.startswith("」"):
+            warnings.append(f"cue {index}: 引号须与相邻引文同条显示")
+        for char in text:
+            if char == "「":
+                if opening is not None:
+                    warnings.append(f"cue {index}: 前一处「尚未闭合，请核对引文范围")
+                opening = index
+            elif char == "」":
+                if opening is None:
+                    warnings.append(f"cue {index}: 缺少左引号「")
+                opening = None
+    if opening is not None:
+        warnings.append(f"cue {opening}: 缺少右引号」")
+
+    for match in PARALLEL_QUESTIONS.finditer("".join(pieces)):
+        for group in ("first", "second"):
+            if not re.fullmatch(r"「[^「」]+」", match[group]):
+                index = positions[match.start(group)]
+                warnings.append(f"cue {index}: 并列引用的问题须各用一对「」括住完整问法")
+    return warnings
+
+
 def lint_cues(
     cues: list[Cue],
     max_chars: int = DEFAULT_MAX_DISPLAY_CHARS,
     phrases: Iterable[str] = (),
     rules: Iterable[Rule] = (),
 ) -> list[str]:
-    warnings: list[str] = []
+    max_chars = min(max_chars, DEFAULT_MAX_DISPLAY_CHARS)
+    warnings = lint_corner_quotes(cues)
     previous_end = -1
     for index, cue in enumerate(cues, 1):
         if cue.end_ms <= cue.start_ms:
@@ -705,6 +754,8 @@ def lint_cues(
             warnings.append(f"cue {index}: overlaps previous cue")
         if not cue.text.strip():
             warnings.append(f"cue {index}: empty text")
+        if QUESTION_MARKS.search(cue.text):
+            warnings.append(f"cue {index}: 字幕含问号，请删除")
         stripped = cue.text.rstrip()
         if stripped and stripped[-1] in SOFT_END:
             warnings.append(f"cue {index}: ends with dangling connector '{stripped[-1]}'")
@@ -845,6 +896,8 @@ def cmd_auto(args: argparse.Namespace) -> int:
     split_count = 0
     if not args.no_merge and not args.preserve_timing:
         cues, merged = merge_continuations(cues, args.max_chars * 2)
+    # Keep sentence boundaries for merging, then measure only visible text.
+    punctuated += remove_question_marks(cues)
     if not args.no_split and not args.preserve_timing:
         cues, split_count = split_long_cues(cues, args.max_chars, phrases)
     write_srt(cues, output_path)
@@ -874,6 +927,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
     payload = json.loads(ops_path.read_text(encoding="utf-8"))
     operations = payload["operations"] if isinstance(payload, dict) else payload
     cues = apply_operations(cues, operations)
+    remove_question_marks(cues)
     write_srt(cues, output_path)
     print(f"wrote {output_path}")
     warnings = lint_cues(cues, args.max_chars, phrases, rules)
@@ -916,12 +970,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Calibrate SRT subtitle text and timing.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    length_options = dict(
+        type=int, choices=range(1, DEFAULT_MAX_DISPLAY_CHARS + 1), default=DEFAULT_MAX_DISPLAY_CHARS,
+    )
+
     auto = subparsers.add_parser("auto", help="Run a conservative automatic calibration pass.")
     auto.add_argument("input")
     auto.add_argument("--output")
     auto.add_argument("--terms", default=str(DEFAULT_TERMS))
     auto.add_argument("--phrases", default=str(DEFAULT_PHRASES))
-    auto.add_argument("--max-chars", type=int, default=DEFAULT_MAX_DISPLAY_CHARS)
+    auto.add_argument("--max-chars", **length_options)
     auto.add_argument(
         "--preserve-timing",
         action=argparse.BooleanOptionalAction,
@@ -939,7 +997,7 @@ def build_parser() -> argparse.ArgumentParser:
     apply.add_argument("--output")
     apply.add_argument("--terms", default=str(DEFAULT_TERMS))
     apply.add_argument("--phrases", default=str(DEFAULT_PHRASES))
-    apply.add_argument("--max-chars", type=int, default=DEFAULT_MAX_DISPLAY_CHARS)
+    apply.add_argument("--max-chars", **length_options)
     apply.set_defaults(func=cmd_apply)
 
     preview = subparsers.add_parser("preview", help="Print cue ranges for review.")
@@ -952,7 +1010,7 @@ def build_parser() -> argparse.ArgumentParser:
     lint.add_argument("input")
     lint.add_argument("--terms", default=str(DEFAULT_TERMS))
     lint.add_argument("--phrases", default=str(DEFAULT_PHRASES))
-    lint.add_argument("--max-chars", type=int, default=DEFAULT_MAX_DISPLAY_CHARS)
+    lint.add_argument("--max-chars", **length_options)
     lint.set_defaults(func=cmd_lint)
 
     return parser

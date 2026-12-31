@@ -20,13 +20,25 @@ def arguments(directory, skip_auto=False):
         raw_srt=root / "raw.srt",
         output_srt=root / "output.srt",
         draft_srt=root / "draft.srt",
-        max_chars=19,
+        max_chars=None,
         threshold="-35dB",
         skip_auto=skip_auto,
     )
 
 
 class ReviewSrtPipelineTests(unittest.TestCase):
+    def test_auto_and_both_lints_use_calibration_limit(self):
+        args = MODULE.parse_args(["media.mp4", "raw.srt", "out.srt", "--draft-srt", "draft.srt"])
+        self.assertIsNone(args.max_chars)
+        for limit in (None, 9):
+            args.max_chars = limit
+            commands = MODULE.build_commands(args)
+            for command in (commands[0], commands[1], commands[-1]):
+                if limit is None:
+                    self.assertNotIn("--max-chars", command)
+                else:
+                    self.assertEqual(command[-2:], ["--max-chars", str(limit)])
+
     def test_draft_lint_runs_before_reanchor(self):
         with tempfile.TemporaryDirectory() as directory:
             commands = MODULE.build_commands(arguments(directory))

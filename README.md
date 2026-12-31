@@ -4,7 +4,7 @@
 
 > 面向自媒体创作者的中文 AI Skills 工具箱。按「文字 → 封面 → 视频」组织创作流程，把文稿、封面素材和音视频交给 Agent，完成中文排版、多比例封面、视频粗剪与字幕校准。
 
-[![Version](https://img.shields.io/badge/version-2.5.0-2563EB.svg?style=flat-square)](VERSION)
+[![Version](https://img.shields.io/badge/version-2.6.0-2563EB.svg?style=flat-square)](VERSION)
 [![skills.sh](https://skills.sh/b/bridge-wang/creator-skills)](https://skills.sh/bridge-wang/creator-skills)
 [![License](https://img.shields.io/badge/license-MIT-16A34A.svg?style=flat-square)](LICENSE)
 
@@ -12,7 +12,7 @@
 
 creator-tools 由 [Bridge](https://github.com/bridge-wang) 创建，将自己学习 AI 和制作内容时反复使用的流程，整理成 3 个可直接调用的 Skills。每个 Skill 独立可用，覆盖文字排版、封面制作、视频粗剪与字幕校准。
 
-**v2.5.0 更新：** 封面按行数与实际字宽适配排版，固定日期目录只交付五张图片；视频粗剪加入短／长视频节奏配置、全文语义审稿与更细的操作窗口验证。
+**v2.6.0 更新**　封面可选观点输出型和实操型。知识类口播可先比较三张撕纸版候选，操作演示可把屏幕和真人放在同一张图里。字幕校准新增引述问题的引号检查，改进语义断句和中英文术语纠错。
 
 [快速开始](#快速开始) · [安装](#安装) · [能力一览](#能力一览) · [公开工作流示例](#公开工作流示例) · [完整使用手册](docs/新手入门.md) · [更新记录](https://github.com/bridge-wang/creator-skills/commits/main)
 
@@ -20,12 +20,12 @@ creator-tools 由 [Bridge](https://github.com/bridge-wang) 创建，将自己学
 
 ## creator-tools 解决什么问题
 
-把当前的素材和想要的结果一起发给 Agent，就能从对应环节开始。文字排版直接返回整理后的全文；封面先看候选再选定；原片先做粗剪，人工精剪完成后再生成最终字幕。
+把当前的素材和想要的结果一起发给 Agent，就能从对应环节开始。文字排版直接返回整理后的全文；封面按视频内容选择模板；原片先做粗剪，人工精剪完成后再生成最终字幕。
 
 | 真实处境 | 你会得到 |
 | --- | --- |
 | 文稿里的中文、英文、数字和符号混在一起，排版不统一 | 保留原文措辞、可直接复制的排版结果 |
-| 一条视频要发多个平台，封面总要反复选帧和排字 | 3 张真实画面候选；选定后得到 4 种比例的封面 |
+| 一条视频要发多个平台，封面总要反复选帧和排字 | 观点口播先选帧，实操演示保留操作界面。两种模板都输出四种比例 |
 | 口播录完了，气口和重说很多，又担心删掉必要的屏幕操作 | 粗剪视频、同步审核字幕和剪辑记录 |
 | 已经在剪辑软件里精剪完成，需要与当前画面对齐的字幕 | 校准、重锚定和排版后的独立 SRT |
 | 手里已有 SRT，但专名、错字和断句需要整理 | 校准后的 SRT；有同时间轴音频时可进一步核对时间 |
@@ -45,7 +45,7 @@ Agent 会保留原文措辞，统一中英文间距、组合加号和范围符�
 
 ```text
 /bri-chinese-typeset 请排版：用检索+生成整理文档，预计4-6分钟。
-/bri-cover-generate 给这个无字幕视频做封面，标题是“先做出来·再慢慢改”：/path/to/视频.mp4
+/bri-cover-generate 给这个无字幕视频做观点输出型封面，标题是“先做出来·再慢慢改”：/path/to/视频.mp4
 /bri-video-srt 粗剪这条原始口播：/path/to/原片.mp4
 /bri-video-srt 短视频模式粗剪：/path/to/短视频.mp4
 /bri-video-srt 长视频模式粗剪：/path/to/课程.mp4
@@ -60,7 +60,7 @@ Agent 会保留原文措辞，统一中英文间距、组合加号和范围符�
 | 工作目标 | 主要入口 | 常见产出 |
 | --- | --- | --- |
 | 整理中文或中英混排文稿 | `/bri-chinese-typeset` | 保留内容的排版全文，或按要求保存的文本文件 |
-| 从真实视频画面制作统一风格的多平台封面 | `/bri-cover-generate` | 3 张候选；选定后在 `M月D号-封面` 目录交付四比例图与总预览图，共五张图片 |
+| 从真实视频画面制作统一风格的多平台封面 | `/bri-cover-generate` | 观点输出型（含知识型）或实操型，交付四张比例图和一张总预览图 |
 | 粗剪原始口播，检查气口、重说与必要操作画面 | `/bri-video-srt` | 粗剪视频、审核 SRT、剪辑时间记录 |
 | 为精剪且时间轴锁定的音视频生成字幕 | `/bri-video-srt` | 校准并对齐的最终 SRT |
 | 整理已有字幕的专名、文字与断句 | `/bri-video-srt` | 校准后的 SRT |
@@ -123,7 +123,7 @@ Agent 匹配对应 Skill，确认素材所处阶段
 交付排版文字、封面、视频或字幕
 ```
 
-三个 Skill 按「文字 → 封面 → 视频」排列，也可以分别使用。文稿排版保留内容和原有结构；封面默认等你选定候选后再出四比例；粗剪结果需要人工精剪后才能进入最终字幕阶段。
+三个 Skill 按「文字 → 封面 → 视频」排列，也可以分别使用。文稿排版保留内容和原有结构；观点输出型封面默认等你选定候选后再出四比例；粗剪结果需要人工精剪后才能进入最终字幕阶段。
 
 ## 规则资料与本地记录
 
@@ -133,7 +133,7 @@ Agent 匹配对应 Skill，确认素材所处阶段
 - 想调整封面取景与排字，阅读 [样式与构图规则](skills/bri-cover-generate/references/style-and-framing.md) 和 [字体来源与许可](skills/bri-cover-generate/references/font-license.md)。
 - 想统一字幕里的专名，查看 [固定术语表](skills/bri-video-srt/references/fixed_terms.tsv) 与 [保护短语表](skills/bri-video-srt/references/protected_phrases.txt)。
 - 想了解字幕怎样校准，阅读 [字幕校准说明](skills/bri-video-srt/references/calibration.md)。
-- 封面固定交付 `M月D号-封面` 目录，里面只有四张比例图与一张总预览图；完成后删除全部中间结果，详见 [五图交付工作流](skills/bri-cover-generate/references/workflow.md)。粗剪审核文件仍位于素材的审核目录。
+- 观点输出型交付到 `M月D号-封面`，实操型交付到 `M月D号-实操封面`，里面只有四张比例图与一张总预览图；完成后删除全部中间结果，详见 [五图交付工作流](skills/bri-cover-generate/references/workflow.md)。粗剪审核文件仍位于素材的审核目录。
 
 抽帧、封面渲染和音视频转录在本地执行。Agent 阅读文稿、候选图或字幕时，这些内容如何传给模型取决于所用客户端及模型配置。
 
@@ -167,4 +167,4 @@ Agent 匹配对应 Skill，确认素材所处阶段
 
 - 可以按 MIT 条款使用、修改和分发，包括商业用途。
 - 再分发代码和文档时，保留版权声明与许可证。
-- 内置思源宋体单独遵循 [SIL Open Font License 1.1](skills/bri-cover-generate/assets/fonts/LICENSE.txt)。字体使用与再分发边界见 [字体许可说明](skills/bri-cover-generate/references/font-license.md)。
+- 内置[思源宋体](skills/bri-cover-generate/assets/fonts/LICENSE.txt)和 [Noto Sans SC](skills/bri-cover-generate/assets/fonts/NotoSansSC-OFL.txt) 均遵循 SIL Open Font License 1.1。字体使用与再分发边界见 [字体许可说明](skills/bri-cover-generate/references/font-license.md)。

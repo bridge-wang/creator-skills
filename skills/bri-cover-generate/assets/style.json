@@ -27,6 +27,12 @@
       "crop_anchor": [
         0.5,
         0.5
+      ],
+      "title_safe_box_ratio": [
+        0.08,
+        0.18,
+        0.92,
+        0.82
       ]
     },
     {
@@ -42,6 +48,12 @@
       "crop_anchor": [
         0.5,
         0.5
+      ],
+      "title_safe_box_ratio": [
+        0.08,
+        0.26,
+        0.92,
+        0.74
       ]
     },
     {
@@ -57,6 +69,12 @@
       "crop_anchor": [
         0.5,
         0.15
+      ],
+      "title_safe_box_ratio": [
+        0.08,
+        0.18,
+        0.92,
+        0.82
       ]
     },
     {
@@ -72,17 +90,23 @@
       "crop_anchor": [
         0.5,
         0.15
+      ],
+      "title_safe_box_ratio": [
+        0.08,
+        0.18,
+        0.92,
+        0.82
       ]
     }
   ],
   "font_file": "fonts/SourceHanSerifSC-Bold.otf",
   "license_file": "fonts/LICENSE.txt",
   "icc_file": "sRGB.icc",
-  "schema_version": 2,
+  "schema_version": 3,
   "max_title_height_ratio_by_line_count": {
     "1": 0.32,
     "2": 0.48,
     "3": 0.56,
-    "4": 0.82
+    "4": 0.64
   }
 }

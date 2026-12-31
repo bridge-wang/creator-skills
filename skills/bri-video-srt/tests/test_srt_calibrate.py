@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 import importlib.util
 import sys
+import json
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -22,6 +25,77 @@ def make_rules(rows):
     for canonical, aliases, mode, context_regex in rows:
         rules.append(MODULE.Rule(canonical, aliases, mode, context_regex, ""))
     return rules
+
+
+class QuestionMarkTests(unittest.TestCase):
+    def test_auto_and_apply_strip_marks_without_changing_timing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "input.srt"
+            output = Path(tmp) / "output.srt"
+            ops = Path(tmp) / "ops.json"
+            timing = "1\n00:00:00,100 --> 00:00:02,400\n"
+            path.write_text(timing + "怎么做？？试试?！\n", encoding="utf-8")
+            ops.write_text(json.dumps([dict(type="replace_text", cue_id=1,
+                                           text="你说「可以吗？」?")]), encoding="utf-8")
+            for command, expected in [(["auto", path], "怎么做试试！"),
+                                      (["apply", path, ops], "你说「可以吗」")]:
+                subprocess.run([sys.executable, SCRIPT, *command, "--output", output],
+                               capture_output=True, check=True)
+                self.assertEqual(output.read_text(encoding="utf-8"), timing + expected + "\n")
+
+    def test_lint_detects_both_forms_in_unmodified_input(self):
+        for text in ["为什么？", "Why? Now", "你说「可以吗？」"]:
+            warnings = MODULE.lint_cues([MODULE.Cue(1, 0, 2000, text)])
+            self.assertTrue(any("问号" in message for message in warnings))
+        self.assertEqual(MODULE.lint_cues([MODULE.Cue(1, 0, 2000, "可以吗，试试！")]), [])
+
+    def test_marks_alone_require_review_instead_of_empty_subtitle(self):
+        with self.assertRaisesRegex(ValueError, "字幕为空"):
+            MODULE.remove_question_marks([MODULE.Cue(1, 0, 1000, "？?")])
+
+
+class QuestionQuoteTests(unittest.TestCase):
+    @staticmethod
+    def check_lines(*lines):
+        return MODULE.lint_cues([
+            MODULE.Cue(i + 1, i * 2000, (i + 1) * 2000, line)
+            for i, line in enumerate(lines)
+        ])
+
+    def test_one_pair_per_quoted_question_across_cues(self):
+        lines = [
+            "你问出的是", "「该不该日更」", "这种表象问题",
+            "还是「我现在的最大瓶颈", "是更新频率", "还是我缺乏",
+            "值得表达的东西」", "这种底层问题",
+        ]
+        self.assertEqual(self.check_lines(*lines), [])
+        lines[3] = lines[3].replace("「", "")
+        lines[6] = lines[6].replace("」", "")
+        warnings = self.check_lines(*lines)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("cue 4: 并列引用", warnings[0])
+
+    def test_incomplete_or_repeated_pairs_do_not_pass(self):
+        for second in ["「问谁」还是怎么问", "「问谁」还是「怎么问」", "问谁还是怎么问"]:
+            warnings = self.check_lines("你问的是「去哪」", "这种小问题", "还是" + second, "这种大问题")
+            self.assertTrue(any("并列引用" in w for w in warnings))
+
+    def test_detects_first_missing_and_unmatched_marks(self):
+        warnings = self.check_lines("你问的是去哪", "这种小问题", "还是「怎么做」", "这种大问题")
+        self.assertIn("cue 1: 并列引用", warnings[0])
+        for lines in [("「去哪", "怎么走"), ("去哪」",), ("「去哪", "「怎么走」"),
+                      ("我问「", "怎么走」"), ("「怎么走", "」更合适")]:
+            self.assertTrue(self.check_lines(*lines))
+
+    def test_direct_questions_and_other_quotes(self):
+        self.assertEqual(self.check_lines("你想去哪", "今天还是明天", "我说「明天」"), [])
+        self.assertEqual(self.check_lines("我问 AI", "「为什么要日更」", "我又问 AI", "「为什么不日更」"), [])
+
+    def test_auto_split_keeps_marks_with_their_text(self):
+        for text in ["我问的问题是「去哪旅游」", "「今天到底要不要出去玩」这个问题"]:
+            pieces = MODULE.split_text_to_display_limit(text, 11)
+            self.assertEqual("".join(pieces), text)
+            self.assertEqual(self.check_lines(*pieces), [])
 
 
 class UnresolvedAliasTests(unittest.TestCase):
@@ -69,7 +143,7 @@ class UnresolvedAliasTests(unittest.TestCase):
 
     def test_lint_cues_clean_after_calibration(self):
         rules = make_rules([("Claude", ["Cloud"], "always", "")])
-        cues = [MODULE.Cue(1, 0, 2000, "旗舰模型Claude表现很好")]
+        cues = [MODULE.Cue(1, 0, 2000, "模型Claude很好")]
         warnings = MODULE.lint_cues(cues, rules=rules)
         self.assertEqual(warnings, [])
 
@@ -80,23 +154,23 @@ class DanglingConnectorTests(unittest.TestCase):
 
     def test_lint_flags_a_cue_ending_in_a_dangling_pause_mark(self):
         cues = [
-            MODULE.Cue(1, 0, 1000, "我好像都没有办法把我脑海中的思路、"),
+            MODULE.Cue(1, 0, 1000, "我脑海中的思路、"),
             MODULE.Cue(2, 1000, 2000, "想法说清楚"),
         ]
         warnings = MODULE.lint_cues(cues)
         self.assertTrue(any("dangling connector" in w for w in warnings))
 
     def test_split_operation_strips_dangling_connector_automatically(self):
-        cues = [MODULE.Cue(1, 0, 4000, "我好像都没有办法把我脑海中的思路、想法说清楚")]
+        cues = [MODULE.Cue(1, 0, 4000, "我脑海中的思路、想法说清楚")]
         ops = [
             {
                 "type": "split",
                 "cue_id": 1,
-                "texts": ["我好像都没有办法把我脑海中的思路、", "想法说清楚"],
+                "texts": ["我脑海中的思路、", "想法说清楚"],
             }
         ]
         result = MODULE.apply_operations(cues, ops)
-        self.assertEqual(result[0].text, "我好像都没有办法把我脑海中的思路")
+        self.assertEqual(result[0].text, "我脑海中的思路")
         self.assertEqual(MODULE.lint_cues(result), [])
 
     def test_repartition_pair_strips_dangling_connector_automatically(self):
@@ -115,6 +189,54 @@ class DanglingConnectorTests(unittest.TestCase):
         ]
         result = MODULE.apply_operations(cues, ops)
         self.assertFalse(result[0].text.endswith("、"))
+
+
+class DisplayLimitTests(unittest.TestCase):
+    def test_first_and_later_cues_have_the_same_limit(self):
+        cues = [MODULE.Cue(7, 0, 3000, "字" * 11), MODULE.Cue(8, 3000, 6000, "AI 2026，测试字幕")]
+        self.assertEqual(MODULE.lint_cues(cues), [])
+        for cue in cues:
+            cue.text += "字"
+        expected = ["cue 1: over display length (12>11)", "cue 2: over display length (12>11)"]
+        self.assertEqual(MODULE.lint_cues(cues), expected)
+        self.assertEqual(MODULE.lint_cues(cues, max_chars=19), expected)
+
+    def test_cli_rejects_overrides_above_limit(self):
+        for command in [["auto", "in.srt"], ["apply", "in.srt", "ops.json"], ["lint", "in.srt"]]:
+            result = subprocess.run([sys.executable, SCRIPT, *command, "--max-chars", "12"],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--max-chars", result.stderr)
+
+    def test_automatic_split_preserves_text_and_total_time(self):
+        cue = MODULE.Cue(1, 100, 4000, "今天我们一起来看这个例子")
+        parts, splits = MODULE.split_long_cues([cue], MODULE.DEFAULT_MAX_DISPLAY_CHARS)
+        self.assertEqual(splits, 1)
+        self.assertEqual("".join(c.text for c in parts), cue.text)
+        self.assertEqual((parts[0].start_ms, parts[-1].end_ms), (100, 4000))
+        self.assertEqual(parts[0].end_ms, parts[1].start_ms)
+        self.assertEqual(MODULE.lint_cues(parts), [])
+
+    def test_short_prefix_before_protected_name(self):
+        parts = MODULE.split_text_to_display_limit("我用Claude Code写代码", 11, ["Claude Code"])
+        self.assertEqual(parts, ["我用", "Claude Code", "写代码"])
+
+    def test_indivisible_overlong_term_requires_review(self):
+        name = "Stable Diffusion"
+        parts, _ = MODULE.split_long_cues([MODULE.Cue(1, 0, 3000, name)], 11, [name])
+        self.assertEqual([cue.text for cue in parts], [name])
+        self.assertEqual(MODULE.lint_cues(parts), ["cue 1: over display length (15>11)"])
+
+    def test_timing_density_and_boundary_checks_still_run(self):
+        cues = [
+            MODULE.Cue(1, 0, 200, "字" * 10 + "，"),
+            MODULE.Cue(2, 100, 2000, "余下内容"),
+        ]
+        warnings = MODULE.lint_cues(cues)
+        self.assertTrue(any("high text density" in warning for warning in warnings))
+        self.assertTrue(any("dangling connector" in warning for warning in warnings))
+        self.assertTrue(any("overlaps previous cue" in warning for warning in warnings))
+        self.assertFalse(any("over display length" in warning for warning in warnings))
 
 
 class LessonFiveVocabularyTests(unittest.TestCase):

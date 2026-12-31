@@ -121,3 +121,19 @@ Terra	re:(?<=\d)tero|re:(?<=\d)tera\b	contextual	模型|参数|举例|5\.6	数�
 主动地创建	主动的创建	always		口播字幕地字规范
 打得长	打的长	contextual	草稿|一个人|五个人	草稿长度语境得字规范
 想得越多	想的越多	always		口播字幕得字规范
+
+Work	Walk|walk	contextual	Codex|ChatGPT|模式|文档|表格	模式名称Work在口播中的同音识别
+harness	hanness|Hanness	contextual	Codex|Model|model|Agent|模型|上下文|工具|齐全|这一层	白板Harness术语识别
+上位替代版	尚未替代版	contextual	Codex|Work|work|模式	能力比较语境中的同音识别
+OpenAI家的	OpenAI加的	contextual	GPT|模型	机构所属模型语境家的同音识别
+只适合程序员	指示和程序员	contextual	Codex|误解	Codex适用对象语境的连读识别
+ChatGPT	ChateGBT	always		ChatGPT在最终成片转录中的字母误识别
+ChatGPT	拆在GPT	contextual	Codex|Work|模式|模型	精剪口播中ChatGPT的中英混合误识别
+高频地对齐彼此对一件事情的理解	高频的对起彼此的一件事情的理解|高频的对齐彼此的一件事情的理解	contextual	面对面|沟通	对齐双方理解时的连读
+下达命令	下来命令	contextual	AI|模型|指令	向 AI 下达命令
+表达即思考	表达及思考	contextual	这就是|新模式|说话的过程中想清楚	边说边想的观点
+打磨作品质量	打磨作品资料	contextual	日更|正反馈	讨论内容更新频率时的同音字
+自洽能力	自下能力	contextual	AI|观点|逻辑	模型对观点的解释
+逻辑通顺的解释	逻辑通讯的解释	contextual	观点|自洽	解释是否通顺
+购买决策过程	购买角色过程	contextual	看不到别人|看到自己|聊天转化	对比客户和自己的购买决策
+播放量	播放链	contextual	[0-9千万]+播放链的视频	比较视频播放量及其转化

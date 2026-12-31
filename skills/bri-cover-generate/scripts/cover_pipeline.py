@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Local two-stage video cover pipeline. Run --help for commands."""
 import argparse
-import copy
 import json
 import math
 from pathlib import Path
@@ -15,7 +14,7 @@ from datetime import datetime, timezone
 
 try:
     from PIL import Image
-    from render import ASSETS, contact_sheet, digest, fit_title, load_style, render, verify_assets
+    from render import check_title_boxes, contact_sheet, digest, load_style, verify_assets
 except ImportError as error:
     raise SystemExit(f'Required dependency missing: {error}. Use an existing Python with Pillow.')
 
@@ -90,19 +89,6 @@ def probe(path):
         raise ValueError('Non-right-angle rotation requires normalization first')
     return {'duration': duration, 'display_size': [width, height], 'rotation': rotation,
             'fps': stream.get('avg_frame_rate'), 'color_transfer': stream.get('color_transfer')}
-
-
-def title_lines(raw, literal=False, supplied=None):
-    marked = raw if literal else raw.replace('·', '\n')
-    lines = [line.strip() for line in (supplied if supplied is not None else marked.splitlines())]
-    if not lines or len(lines) > 4 or any(not line for line in lines):
-        raise ValueError('Title must have 1–4 nonempty lines; use semantic line breaks')
-    if len(''.join(lines)) > 120:
-        raise ValueError('Title is too long for a cover; ask for a shorter title')
-    if supplied is not None and re.sub(r'\s', '', ''.join(lines)) != re.sub(r'\s', '', marked):
-        raise ValueError('Line-break adjustment must preserve the supplied title characters')
-    verify_assets(load_style(), lines)
-    return lines
 
 
 def safe_path(root, relative):
@@ -228,128 +214,42 @@ def sample(job, root, times):
 
 
 def prepare(args):
-    doctor()
+    import opinion
+    opinion.doctor()
     video = Path(args.video).expanduser().resolve()
     if not video.is_file():
         raise ValueError('Video file does not exist')
-    lines = title_lines(args.title, args.literal_middle_dot)
+    lines = opinion.title_lines(args.title)
     info = probe(video)
     if not 3 <= args.samples <= 60:
         raise ValueError('Sample count must be 3–60')
-    delivery = delivery_path(video, args.out)
+    delivery = delivery_path((opinion.DEFAULT_OUTPUT or video.parent) / video.name, args.out)
     if delivery.exists() and not args.replace:
         raise ValueError('Delivery folder already exists; use --replace only for an authorized revision')
     root = Path(tempfile.mkdtemp(prefix='bri-cover-work-')).resolve()
     job = {'schema': 'bri-cover-generate/1', 'created': datetime.now(timezone.utc).isoformat(),
            'delivery_directory': str(delivery), 'replace_delivery': args.replace,
            'source_video': str(video), 'source_signature': signature(video), 'video': info,
-           'raw_title': args.title, 'literal_middle_dot': args.literal_middle_dot,
-           'title_lines': lines, 'style': load_style(), 'state': 'prepared', 'owned': {},
+           'raw_title': args.title, 'branch': 'opinion', 'template': opinion.TEMPLATE,
+           'title_lines': lines, 'state': 'prepared', 'owned': {},
            'candidates': [], 'selected': None}
     save_job(root, job)
     times = [round(info['duration'] * (.03 + .94 * i / (args.samples - 1)), 3) for i in range(args.samples)]
-    result = sample(job, root, times)
-    result.update(job=str(root / 'job.json'), delivery_directory=str(delivery),
+    try:
+        result = sample(job, root, times)
+    except BaseException:
+        shutil.rmtree(root)
+        raise
+    result.update(branch='opinion', template=opinion.TEMPLATE, job=str(root / 'job.json'), delivery_directory=str(delivery),
                   title_lines=lines, video=info, state='prepared')
     return result
 
 
-def candidates(args):
-    root, job = load_job(args.job)
-    check_times(args.times, job['video']['duration'])
-    if len(args.times) != 3:
-        raise ValueError('Exactly three candidate times are required')
-    lines = title_lines(job['raw_title'], job['literal_middle_dot'],
-                        json.loads(args.lines_json) if args.lines_json else job['title_lines'])
-    style = copy.deepcopy(job['style'])
-    if args.opacity is not None:
-        style['black_overlay_opacity'] = args.opacity
-    verify_assets(style, lines)
-    variant = copy.deepcopy(style['variants'][0])
-    variant['crop_anchor'] = args.anchor
-    fit_title(lines, variant, style)
-    width, height = job['video']['display_size']
-    crop = args.crop or [0, 0, width, height]
-    x, y, cw, ch = crop
-    if min(x, y) < 0 or min(cw, ch) <= 0 or x + cw > width or y + ch > height or any(v % 2 for v in crop):
-        raise ValueError('Crop must be an even, positive rectangle inside the display frame')
-    directory = new_revision(root, 'candidates')
-    video = source(job)
-    records, items = [], []
-    for label, time in zip('ABC', args.times):
-        raw = directory / f'{label}-{time:.3f}s-raw.png'
-        extract(video, time, raw, crop=crop)
-        raw_rel = track(job, root, raw, 'raw')
-        path = directory / f'{label}-3x4.png'
-        with Image.open(raw) as image:
-            metadata = render(image.convert('RGB'), lines, style, variant, path)
-        relative = track(job, root, path, 'draft')
-        records.append({'label': label, 'timestamp': time, 'raw': raw_rel,
-                        'raw_sha256': digest(raw), 'preview': relative, 'render': metadata,
-                        'crop_xywh': crop, 'portrait_anchor': args.anchor})
-        items.append((path, f'{label}  {time:.3f}s'))
-    sheet = directory / '候选总览.jpg'
-    contact_sheet(items, sheet)
-    track(job, root, sheet, 'evidence')
-    job.update(candidates=records, state='candidates_ready', selected=None, title_lines=lines, style=style)
-    save_job(root, job)
-    return {'state': job['state'], 'job': str(root / 'job.json'), 'overview': str(sheet),
-            'candidates': records, 'next': 'Show candidates and wait for the user to choose A, B, or C.'}
-
-
-def finalize(args):
-    root, job = load_job(args.job)
-    if job['state'] not in ('candidates_ready', 'finalized'):
-        raise ValueError('Generate and show candidates before finalizing')
-    record = next((c for c in job['candidates'] if c['label'] == args.pick.upper()), None)
-    if record is None:
-        raise ValueError('Pick must identify one of the current candidates')
-    raw = safe_path(root, record['raw'])
-    if not raw.is_file() or digest(raw) != record['raw_sha256']:
-        raise ValueError('Selected raw frame is missing or changed; regenerate candidates and visually verify')
-    style = copy.deepcopy(job['style'])
-    if args.opacity is not None:
-        style['black_overlay_opacity'] = args.opacity
-    verify_assets(style, job['title_lines'])
-    variants = copy.deepcopy(style['variants'])
-    for variant in variants:
-        if variant.get('crop_anchor_override') is not None:
-            variant['crop_anchor'] = variant['crop_anchor_override']
-        elif variant['ratio'] in ('3x4', '9x16'):
-            variant['crop_anchor'] = record['portrait_anchor']
-        elif args.landscape_anchor:
-            variant['crop_anchor'] = args.landscape_anchor
-        fit_title(job['title_lines'], variant, style)
-    directory = new_revision(root, 'final')
-    frame = Image.open(raw).convert('RGB')
-    records, items = [], []
-    for variant in variants:
-        path = directory / f"封面-{variant['ratio']}.png"
-        meta = render(frame, job['title_lines'], style, variant, path)
-        meta['file'] = track(job, root, path, 'final')
-        records.append(meta)
-        width, height = variant['size']
-        items.append((path, f"{variant['ratio'].replace('x', ':')}   {width} × {height}"))
-    sheet = directory / '四比例总览.jpg'
-    contact_sheet(items, sheet, columns=2, cell=(576, 540))
-    track(job, root, sheet, 'final')
-    manifest = {'source_frame': record, 'title_lines': job['title_lines'], 'style': style,
-                'variants': variants, 'covers': records, 'source_signature': job['source_signature']}
-    path = directory / 'manifest.json'
-    write_json(path, manifest)
-    track(job, root, path, 'evidence')
-    job.update(state='finalized', selected=record['label'], style=style,
-               final_manifest=str(path.relative_to(root)), final_overview=str(sheet.relative_to(root)))
-    save_job(root, job)
-    return {'state': job['state'], 'review_directory': str(directory), 'overview': str(sheet),
-            'covers': records, 'next': 'Visually verify these images, then run deliver to export exactly five images and delete all working files.'}
-
-
-def deliver(args):
+def deliver(args, *, resolve_delivery=delivery_path):
     root, job = load_job(args.job)
     if job['state'] != 'finalized':
         raise ValueError('Delivery requires completed, visually verified final covers')
-    destination = delivery_path(job['source_video'], args.out or job.get('delivery_directory'))
+    destination = resolve_delivery(job['source_video'], args.out or job.get('delivery_directory'))
     if destination.is_relative_to(root) or root.is_relative_to(destination):
         raise ValueError('Delivery and working directories must be separate')
     if Path(job['source_video']).resolve().is_relative_to(root):
@@ -373,6 +273,14 @@ def deliver(args):
         raise ValueError('Delivery requires exactly the four standard ratios')
     exports = []
     for cover in manifest['covers']:
+        variant = next((v for v in manifest['variants'] if v['ratio'] == cover['ratio']), None)
+        if variant is None or tuple(variant['size']) != DELIVERY_SIZES[cover['ratio']]:
+            raise ValueError('Missing or inconsistent render variant; regenerate before delivery')
+        check_title_boxes(cover.get('lines', []), variant)
+        if resolve_delivery is delivery_path:
+            import opinion
+            opinion.require_current(job)
+            opinion.require_current(manifest)
         path = safe_path(root, cover['file'])
         if digest(path) != cover['sha256']:
             raise ValueError('Final cover changed or is missing; delivery stopped')
@@ -444,7 +352,6 @@ def main():
     prep.add_argument('--out')
     prep.add_argument('--replace', action='store_true', help='Authorized revision of an existing five-image delivery')
     prep.add_argument('--samples', type=int, default=24)
-    prep.add_argument('--literal-middle-dot', action='store_true')
     refine = commands.add_parser('sample', help='Inspect extra time points before choosing candidates')
     refine.add_argument('--job', required=True)
     refine.add_argument('--times', type=float, nargs='+', required=True)
@@ -452,14 +359,13 @@ def main():
     draft.add_argument('--job', required=True)
     draft.add_argument('--times', type=float, nargs=3, required=True)
     draft.add_argument('--crop', type=int, nargs=4, metavar=('X', 'Y', 'W', 'H'))
-    draft.add_argument('--anchor', type=float, nargs=2, default=[.5, .5])
+    draft.add_argument('--motif', help='箭头、演示、问号、对话、爱心、奖杯或单色透明 PNG')
+    draft.add_argument('--title', help='New author-supplied title for a revision')
+    draft.add_argument('--title-4x3', help='Optional independent 4:3 line breaks')
     draft.add_argument('--lines-json', help='Change line breaks while preserving title characters')
-    draft.add_argument('--opacity', type=float)
     final = commands.add_parser('finalize', help='Run only after the user identifies a candidate')
     final.add_argument('--job', required=True)
     final.add_argument('--pick', required=True, choices=['A', 'B', 'C', 'a', 'b', 'c'])
-    final.add_argument('--opacity', type=float)
-    final.add_argument('--landscape-anchor', type=float, nargs=2)
     delivery = commands.add_parser('deliver', help='After visual review, export five images and delete all working files')
     delivery.add_argument('--job', required=True)
     delivery.add_argument('--out')
@@ -473,17 +379,20 @@ def main():
     status = commands.add_parser('status', help='Resume a saved job')
     status.add_argument('--job', required=True)
     args = parser.parse_args()
+    import opinion
+    if hasattr(args, 'job') and load_job(args.job)[1].get('branch', 'opinion') != 'opinion':
+        raise ValueError('请通过 cover.py 继续实操任务。')
     if args.command == 'doctor':
-        result = doctor()
+        result = opinion.doctor()
     elif args.command == 'prepare':
         result = prepare(args)
     elif args.command == 'sample':
         root, job = load_job(args.job)
         result = sample(job, root, args.times)
     elif args.command == 'candidates':
-        result = candidates(args)
+        result = opinion.candidates(args)
     elif args.command == 'finalize':
-        result = finalize(args)
+        result = opinion.finalize(args)
     elif args.command == 'cleanup':
         result = cleanup(args)
     elif args.command == 'deliver':
@@ -495,7 +404,9 @@ def main():
 
 if __name__ == '__main__':
     try:
-        main()
+        # Old command paths must use the same two-way router.
+        import cover
+        cover.main()
     except (ValueError, OSError, KeyError, TypeError) as error:
         print(f'ERROR: {error}', file=sys.stderr)
         sys.exit(2)

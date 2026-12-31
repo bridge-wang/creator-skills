@@ -1,0 +1,106 @@
+{
+  "9x16": {
+    "band": [
+      746,
+      1080,
+      646,
+      0.57
+    ],
+    "rows": [
+      [
+        198,
+        863,
+        9
+      ],
+      [
+        165,
+        1063,
+        7
+      ],
+      [
+        170,
+        1268,
+        8
+      ]
+    ],
+    "filter": "split=3[a][b][c];[a]crop=1080:746:0:0[up];[b]crop=1080:534:0:746,gblur=sigma=54[mid];[c]crop=1080:640:0:1280[down];[up][mid][down]vstack=inputs=3"
+  },
+  "3x4": {
+    "band": [
+      642,
+      1440,
+      664,
+      0.56
+    ],
+    "rows": [
+      [
+        210,
+        762,
+        10
+      ],
+      [
+        170,
+        971,
+        8
+      ],
+      [
+        173,
+        1181,
+        8
+      ]
+    ],
+    "filter": "split=3[a][b][c];[a]crop=1080:708:0:38,scale=980:642:flags=lanczos,pad=1440:642:230:0:{paper}[up];[b]crop=1080:384:0:746,gblur=sigma=52,scale=1440:424[mid];[c]crop=1080:640:0:1280,scale=1440:854:flags=lanczos[down];[up][mid][down]vstack=inputs=3"
+  },
+  "16x9": {
+    "band": [
+      514,
+      1080,
+      566,
+      0.58
+    ],
+    "rows": [
+      [
+        169,
+        616,
+        8
+      ],
+      [
+        140,
+        788,
+        6
+      ],
+      [
+        143,
+        962,
+        6
+      ]
+    ],
+    "filter": "split=3[a][b][c];[a]crop=1080:744:0:0,scale=744:514:flags=lanczos,pad=1080:514:168:0:{paper}[up];[b]crop=1080:470:0:744,gblur=sigma=55,scale=1080:566[aux];[up][aux]vstack[left];[c]crop=498:640:{wide_x}:1280,scale=840:1080:flags=lanczos[right];[left][right]hstack"
+  },
+  "4x3": {
+    "band": [
+      552,
+      1440,
+      528,
+      0.56
+    ],
+    "rows": [
+      [
+        158,
+        647,
+        7
+      ],
+      [
+        131,
+        809,
+        6
+      ],
+      [
+        132,
+        971,
+        6
+      ]
+    ],
+    "filter": "split=3[a][b][c];[a]crop=1080:720:0:26,scale=828:552:flags=lanczos[up];[b]crop=1080:504:0:746,gblur=sigma=56,scale=1440:528[aux];[c]crop=710:640:{card_x}:1280,scale=612:552:flags=lanczos[right];[up][right]hstack[top];[top][aux]vstack"
+  }
+}

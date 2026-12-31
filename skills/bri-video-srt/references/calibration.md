@@ -25,7 +25,7 @@ python3 "<SKILL_DIR>/scripts/srt_calibrate.py" preview \
   "/path/to/input.draft.srt" --start 35 --end 50
 ```
 
-5. Do a language-continuity pass before delivery. `lint` catches timing, length, protected phrases, and known semantic-boundary patterns, but it cannot judge every Chinese phrase. Specifically inspect cues where a modifier, idiom, quantifier phrase, time phrase, or prepositional phrase is split across two subtitles.
+5. Do a language-continuity pass before delivery. `lint` catches timing, length, protected phrases, and known semantic-boundary patterns, but it cannot judge every Chinese phrase. Specifically inspect cues where a modifier, idiom, quantifier phrase, time phrase, or prepositional phrase is split across two subtitles. 粗剪审核与正式字幕都要按下文「引用问题」逐组核对前后问法。正式版视频还必须按下文「正式版首条字幕」检查开头，避免断句把第一条切成没有信息量的短碎片。
 
 6. If the automatic pass misses a semantic merge or bad split, create a small operations JSON and apply it:
 
@@ -101,10 +101,10 @@ Merging:
 
 Language continuity:
 - Preserve complete semantic chunks even when each half is individually readable. Examples: `包括我在内` must not become `包括我` / `在内...`; `一年时间内` must not become `一年` / `时间内...`.
-- For inclusive modifier phrases like `包括我在内很多人...`, prefer splitting before the whole modifier if length allows: `但它还是引发了` / `包括我在内很多人的一个共鸣`.
-- For time-span phrases, keep the preposition + duration + suffix together when possible: `如果你自己想在一年时间内` / `成长为一名AI博主`.
+- For inclusive modifier phrases like `包括我在内很多人...`, prefer splitting before the whole modifier if length allows: `但它还是引发了` / `包括我在内很多人的共鸣`.
+- For time-span phrases, keep the preposition + duration + suffix together when possible: `如果你想在一年时间内` / `成长为一名AI博主`.
 - Treat `在...内`、`从...开始`、`把...变成`、`给...带来`、`包括...在内` as boundary-sensitive patterns. If the existing boundary cuts through the pattern, use `repartition_pair` or `repartition_span`, not isolated `replace_text`.
-- A coordinator like `和`、`与`、`跟`、`及` should not start a subtitle when doing so orphans the first conjunct on the previous cue. Patterns like `X和Y的Z`、`X和Y一起做W` describe one joint subject and must stay in a single cue. Example: `这种人` / `和AI协作的skill` is wrong because `这种` modifies the whole `人和AI协作的skill`; the correct split is `这种` / `人和AI协作的skill`, or merge if length allows. When you see a cue starting with `和/与/跟/及` + 名词, check the previous cue's tail — if it ends with a bare noun that is the matched first conjunct, repartition so the coordinator stays with both conjuncts.
+- A coordinator like `和`、`与`、`跟`、`及` should not start a subtitle when doing so orphans the first conjunct on the previous cue. Patterns like `X和Y的Z`、`X和Y一起做W` describe one joint subject and must stay in a single cue. Example: `这种人` / `和AI协作的技巧` is wrong because `这种` modifies the whole `人和AI协作的技巧`; the correct split is `这种` / `人和AI协作的技巧`, or merge if length allows. When you see a cue starting with `和/与/跟/及` + 名词, check the previous cue's tail — if it ends with a bare noun that is the matched first conjunct, repartition so the coordinator stays with both conjuncts.
 - Do not let display-length splitting create dangling fragments such as `包括我`、`在内`、`一年`、`时间内`、`在一年`. If a split produces one, merge to recover the phrase, then split again at the nearest complete semantic boundary.
 
 Repartitioning:
@@ -114,21 +114,48 @@ Repartitioning:
 - Place the new boundary proportionally by text weight unless the user provides an exact timestamp. The helper script does this for `repartition_pair` and `split` operations.
 
 Cue-boundary punctuation:
+
+- 粗剪审核字幕和精剪正式字幕都不使用中文或英文问号。保留疑问句原话和语气词，句末不补句号。句中连续提问需要分隔时按语义断句。自动校准和手动改稿后都要检查，任何位置残留问号都不能交付。
 - Never leave a cue ending in a dangling connector such as `、`、`，`、`；`. A trailing `、` usually means a coordinate pair (`X、Y`) got cut exactly at the comma. Either drop the trailing punctuation (the cue break itself already signals the pause), or better, move the whole `、`-joined pair into the same cue if the display-length budget allows, and choose a different split point instead (e.g. before the shared modifier, not between the two coordinated items).
 - The `split`/`repartition_pair`/`repartition_span` operations automatically strip a dangling leading/trailing `、，,；;：:` from the pieces you provide, and `lint` flags any surviving one — but prefer picking a split point that avoids the problem in the first place rather than relying on the strip.
 
+### 引用问题
+
+- 先连读上下文，分清谁在问、哪几句是被引用的原话。把一个问题当成例子、转述具体问法或比较几种问法时，每个完整问题各用一对「」。同组前后全部核对，即使相隔多条字幕也要统一。说话人直接向观众发问或自问自答时，不因有疑问词就加引号。
+- 提示语、连接不同问题的“还是”和“这种……问题”等说明放在引号外。一个问题内部的备选项和连接词都放在同一对引号内。问题跨条时，只在第一条的引文起点加「，最后一条的引文末尾加」。中间不重复开合，不让引号单独落在上一条末尾或下一条开头。两侧引号各计 1 字，超长就按语义分条，不省引号，不加问号。
+- 例如，以下每行是一条字幕。前后各引用一个问题，第二问包含两种可能。
+
+```text
+你问出的是
+「该不该日更」
+这种表象问题
+还是「我现在的最大瓶颈
+是更新频率
+还是我缺乏
+值得表达的东西」
+这种底层问题
+```
+
+- 交付前把同组问题连起来读一遍，逐项确认引文完整、位置对称。若引用了两次问 AI 的原话，两次都标。脚本检查跨条配对和有明确分类词的并列问法，其他语境由全文复核判断。
+
 Display length:
-- Treat `而物理AI，就是为了做这种现实任务而产生的` as the single-line visual limit reference. The automatic max subtitle length is this reference's character count minus 2 characters for safety.
-- Every delivered cue should be at or below that display-length budget. If a semantic merge would exceed the budget, first merge to recover meaning, then split again at the best semantic boundary.
+- 粗剪审核字幕和正式字幕每条只显示一行，**每行最多 11 个字**，首条也一样。按 `display_length` 计数，空白不计，汉字、标点、字母、数字各计 1 个字符。`--max-chars` 只能调低上限。
+- 合并后超长时，在完整语义边界重新分条并核对时间。受保护短语本身超过上限时，保留原文并标记复核，解决前不得交付。不要截字或删词凑长度。
 - Prefer split points at existing soft punctuation, before contrast/progression connectors such as `才`、`以及`、`然后`、`但是`, and before a new topic/subject introduced after a result phrase. Avoid splitting inside product names, fixed terms, person names, or protected phrases.
 - When the best text-length split would cut through a protected phrase such as `Mac mini`, move the split to before or after the whole phrase, even if that produces a less visually balanced pair.
 - For parallel noun phrases with the same repeated head word and no punctuation between them, insert `、` rather than leaving the two items glued together. This applies to list-like phrases such as `A无人机B无人机` without being tied to that exact noun.
 
-Quality bar:
+### 正式版首条字幕
+
+- 正式版视频的第一条字幕必须优先承载原话中能吸引观众继续看的有效信息，例如明确的主题、冲突、结果、收益或问题。断句时尽可能保住完整的开头信息，避免首条只剩引导词、空泛铺垫或过短而没有信息量的碎片；必要时与后续相邻原话合并或重新分段，并按 Timing integrity 同步调整字幕边界，保持锁定的视频时间轴与原话顺序。
+- 在 11 字以内保留尽可能完整的开头信息。放不下时按语义分条，不设最低字数，不改写或补造原话。
+
+### Quality bar
+
 - Keep cue order monotonic and non-overlapping.
 - Avoid over-polishing. This is subtitle calibration, not article rewriting.
 - Prefer local edits around the broken cues instead of large rewrites.
-- For long files, inspect representative changed ranges and run `lint`; do not rely on visual intuition alone. `lint` should fail when any cue exceeds the display-length budget.
+- For long files, inspect representative changed ranges and run `lint`; do not rely on visual intuition alone. `lint` should fail when any cue exceeds its applicable display-length budget.
 
 ## Operation Types
 

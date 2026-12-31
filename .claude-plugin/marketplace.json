@@ -5,7 +5,7 @@
   },
   "metadata": {
     "description": "Bridge 的创作者工具箱 — 自媒体创作流程中沉淀下来的 Skills，持续增加中",
-    "version": "2.5.0"
+    "version": "2.6.0"
   },
   "plugins": [
     {
@@ -27,10 +27,10 @@
     },
     {
       "name": "bri-cover-generate",
-      "description": "无字幕视频封面：先展示三个真实画面候选，选定后按实际字宽和行数适配四种比例。默认 65% 黑色遮罩与思源宋体 Bold；固定 M月D号-封面 目录只交付四张比例图和一张总预览图，完成后删除全部中间结果。",
+      "description": "从真实视频画面做四种比例的封面。观点输出型（含知识型）用米白撕纸、朱红轮廓和黑色宋体，实操型用操作画面、真人和黄白标题。每次交付四张封面和一张总预览。",
       "source": "./",
       "strict": false,
-      "version": "1.1.0",
+      "version": "2.0.0",
       "category": "design",
       "keywords": [
         "video",
@@ -45,10 +45,10 @@
     },
     {
       "name": "bri-video-srt",
-      "description": "中文口播粗剪与字幕：独立全文语义审稿后核验原音，区分短视频约 0.308 秒与长视频 0.7 秒气口，保护必要操作的最小窗口，并验证剪辑计划与音画同步；时间轴锁定后使用本机统一 Whisper 生成、校准和重锚定独立 SRT。",
+      "description": "中文口播粗剪与字幕：独立全文语义审稿后核验原音，区分短视频约 0.308 秒与长视频 0.7 秒气口，保护必要操作的最小窗口，并验证剪辑计划与音画同步；时间轴锁定后使用本机统一 Whisper 生成、校准和重锚定独立 SRT，校验引述问题的引号、语义断句和术语。",
       "source": "./",
       "strict": false,
-      "version": "2.3.0",
+      "version": "2.4.0",
       "category": "video-subtitles",
       "keywords": [
         "video",

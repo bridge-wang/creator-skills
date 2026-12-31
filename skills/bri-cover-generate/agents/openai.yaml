@@ -1,4 +1,4 @@
 interface:
   display_name: "bri-cover-generate"
-  short_description: "从无字幕视频选帧制作四比例宋体封面，按日期固定命名，只交付五张图片"
-  default_prompt: "使用 $bri-cover-generate，根据我的无字幕视频和封面文字生成三张候选，选定后将四比例封面和总预览图放入 M月D号-封面 目录，并删除全部中间结果。"
+  short_description: "生成观点输出型（含知识型）或实操型四比例视频封面，未指定类型时先弹出单选题"
+  default_prompt: "使用 $bri-cover-generate 生成视频封面。知识型和观点输出型共用米白撕纸、黑字、朱红轮廓和红笔触。已指定类型就直接进入对应分支，新任务没指定就先弹出观点输出型和实操型的单选题。同一作品续做沿用已选类型。"
